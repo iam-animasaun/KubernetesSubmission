@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: pingpong
-          image: olatomiwa17/pingpong:2.0
+          image: olatomiwa17/pingpong:2.2
           env:
             - name: PORT
               value: "3000"
