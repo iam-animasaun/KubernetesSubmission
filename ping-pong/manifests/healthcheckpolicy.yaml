@@ -1,0 +1,14 @@
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: pingpong-healthcheck
+spec:
+  default:
+    config:
+      type: HTTP
+      httpHealthCheckConfig:
+        requestPath: /pings
+  targetRef:
+    group: ""
+    kind: Service
+    name: pingpong-svc
