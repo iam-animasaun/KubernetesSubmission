@@ -42,6 +42,9 @@ const server = http.createServer(async (req, res) => {
       const r = await pool.query('SELECT counter FROM pingpong WHERE id = 1');
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end(String(r.rows[0].counter));
+    } else if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
     } else {
       res.writeHead(404);
       res.end();
