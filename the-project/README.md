@@ -45,3 +45,18 @@ The overlay pulls these images, so they must already be pushed (and public, or s
 
 
 When you are done, delete the cluster and the Ingress' load balancer so nothing keeps billing.
+
+Automatic deployment (GitHub Actions)
+
+Every push to main runs .github/workflows/deploy.yaml: it builds the three images, tags them with the commit, pushes them to Docker Hub, points the GKE overlay at those tags and runs kubectl apply -k.
+
+One-time setup:
+
+Google Cloud console > IAM & Admin > Service Accounts: create github-deployer with the role Kubernetes Engine Developer. Open it > Keys > Add key > JSON (a file downloads).
+Docker Hub > Account settings > Personal access tokens: create one with Read & Write.
+GitHub repository > Settings > Secrets and variables > Actions:
+Secrets: GCP_SA_KEY (paste the whole JSON file), DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, DB_USER, DB_PASSWORD
+Variables: GKE_CLUSTER (the cluster name) and GKE_LOCATION (its region or zone)
+Commit and push. Watch the run under the repository's Actions tab.
+
+The todo-app Deployment uses strategy: Recreate because its cache volume is ReadWriteOnce: the old pod stops before the new one starts, so there is a short gap during each deployment.
