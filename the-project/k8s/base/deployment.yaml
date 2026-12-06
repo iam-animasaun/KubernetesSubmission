@@ -2,9 +2,12 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: todo-app
-  namespace: project
 spec:
   replicas: 1
+  # The cache volume is ReadWriteOnce, so the old pod must stop before the new one starts.
+  # (The default RollingUpdate starts the new pod first and can get stuck on the volume.)
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: todo-app
@@ -26,10 +29,10 @@ spec:
                 name: todo-app-config
           ports:
             - name: http
-              containerPort: 4000
+              containerPort: 4000   # must match PORT in todo-app-config
           volumeMounts:
             - name: cache
-              mountPath: /data
+              mountPath: /data      # must match CACHE_DIR in todo-app-config
           readinessProbe:
             httpGet:
               path: /healthz

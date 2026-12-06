@@ -1,0 +1,73 @@
+name: Deploy to GKE
+
+on:
+  push:
+    branches: [main]
+
+# Never run two deployments at once.
+concurrency:
+  group: deploy-gke
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Every deployment gets its own image tag: the commit it was built from.
+      - name: Build and push images
+        env:
+          REPO_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$REPO_USER/todoapp:$TAG" .
+          docker build -t "$REPO_USER/todo-backend:$TAG" ./backend
+          docker build -t "$REPO_USER/todoo-cron:$TAG" ./job
+          docker push "$REPO_USER/todo-app:$TAG"
+          docker push "$REPO_USER/todo-backend:$TAG"
+          docker push "$REPO_USER/todo-cron:$TAG"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Connect to the cluster
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+
+      - name: Point the overlay at the new images and add the database credentials
+        working-directory: k8s/overlays/gke
+        env:
+          REPO_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          TAG: ${{ github.sha }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          kustomize edit set image "todo-app=$REPO_USER/todo-app:$TAG"
+          kustomize edit set image "todo-backend=$REPO_USER/todo-backend:$TAG"
+          kustomize edit set image "todo-cron=$REPO_USER/todo-cron:$TAG"
+          printf 'username=%s\npassword=%s\n' "$DB_USER" "$DB_PASSWORD" > db-credentials.env
+
+      - name: Deploy
+        run: kubectl apply -k k8s/overlays/gke
+
+      - name: Wait for the rollout
+        run: |
+          kubectl rollout status deployment/todo-app -n project --timeout=300s
+          kubectl rollout status deployment/todo-backend -n project --timeout=300s
+          kubectl rollout status statefulset/todo-db -n project --timeout=300s
