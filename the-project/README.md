@@ -52,11 +52,11 @@ Every push to main runs .github/workflows/deploy.yaml: it builds the three image
 
 One-time setup:
 
-Google Cloud console > IAM & Admin > Service Accounts: create github-deployer with the role Kubernetes Engine Developer. Open it > Keys > Add key > JSON (a file downloads).
+Google Cloud console > IAM & Admin > Service Accounts: create `github-deployer` with the role Kubernetes Engine Developer. Open it > Keys > Add key > JSON .
 Docker Hub > Account settings > Personal access tokens: create one with Read & Write.
 GitHub repository > Settings > Secrets and variables > Actions:
-Secrets: GCP_SA_KEY (paste the whole JSON file), DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, DB_USER, DB_PASSWORD
-Variables: GKE_CLUSTER (the cluster name) and GKE_LOCATION (its region or zone)
+Secrets: `GCP_SA_KEY` , `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DB_USER`, `DB_PASSWORD`
+Variables: `GKE_CLUSTER` (the cluster name) and `GKE_LOCATION` (its region or zone)
 Commit and push. Watch the run under the repository's Actions tab.
 
 The todo-app Deployment uses strategy: Recreate because its cache volume is ReadWriteOnce: the old pod stops before the new one starts, so there is a short gap during each deployment.
