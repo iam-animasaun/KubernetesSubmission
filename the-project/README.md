@@ -1,29 +1,47 @@
-# The Project (todo app + todo-backend + Postgres + hourly CronJob)
+# the project (todo app + todo-backend + Postgres + hourly CronJob)
 
-## Build and load into k3d, then deploy:
+The Kubernetes manifests use Kustomize:
+
+    k8s/base/                 everything shared (Deployments, Services, StatefulSet, CronJob, Ingress,
+                              and the ConfigMaps, which are generated in kustomization.yaml)
+    k8s/overlays/local/       the k3d homelab: images imported into the cluster
+    k8s/overlays/gke/         Google Kubernetes Engine: Artifact Registry images, load balancer annotations,
+                              the crash-test endpoint turned off
+
+The database password is not in git. Each overlay creates the Secret from `db-credentials.env`
+(git-ignored). Copy `db-credentials.env.example` to `db-credentials.env` and set a real password.
+
+Preview what an overlay produces before applying it:
+
+    kubectl kustomize k8s/overlays/gke
+
+## Local (k3d)
 
     docker build -t todo-app:4.2 .
     docker build -t todo-backend:1.3 ./backend
     docker build -t todo-cron:1.0 ./job
     k3d image import todo-app:4.2 todo-backend:1.3 todo-cron:1.0 -c <your-cluster-name>
-    kubectl apply -f manifests/
+    kubectl apply -k k8s/overlays/local
 
-If the cluster can't pull the database image, load it the same way:
+## Google Kubernetes Engine
 
-    docker pull postgres:17-alpine
-    k3d image import postgres:17-alpine -c <your-cluster-name>
+The overlay pulls these images, so they must already be pushed (and public, or see the note below):
 
-Set a real password in `backend/manifests/pg-secret.yaml`, then:
+    olatomiwa17/todoapp:4.2
+    olatomiwa17/todo-backend:1.3
+    olatomiwa17/todoo-cron:1.0
 
-    kubectl apply -f backend/manifests/
+1. In the Google Cloud console, pick a project with billing enabled and enable the Kubernetes Engine API
+   (the console offers to when you open the page).
+2. Kubernetes Engine > Create cluster. An Autopilot cluster is the least work.
+3. Open Cloud Shell (the terminal icon in the console). It already has gcloud, kubectl and kustomize.
+   Get this project folder in there (clone the repo, or upload it with the Cloud Shell Editor).
+4. Create `k8s/overlays/gke/db-credentials.env` from the `.example` file next to it and set a real password.
+5. Connect kubectl: on the cluster's page in the console, click Connect and run the command it shows.
+6. Preview, then deploy:
 
-Edit the cronJob schedule `job/manifests/cronJob.yaml`, then:
+       kubectl kustomize k8s/overlays/gke
+       kubectl apply -k k8s/overlays/gke
 
-    kubectl apply -f job/manifests/
 
-- The Ingress sends /todos to todo-backend and everything else to todo-app.
-- Todos are stored in Postgres, which runs as a StatefulSet with one replica and its own persistent volume.
-- All configuration lives in manifests/00-configmaps.yaml and the Secret, and reaches the pods as environment variables.
-- After changing a ConfigMap or Secret, restart the Deployment so the pods pick it up.
-- The CronJob (job/maniests/cronJob.yaml) adds a "Read <random Wikipedia URL>" todo at the start of every hour.
-- Apply everything into the same namespace, so the short Service names like todo-backend-svc resolve.
+When you are done, delete the cluster and the Ingress' load balancer so nothing keeps billing.
