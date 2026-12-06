@@ -63,3 +63,5 @@
 [3.4](https://github.com/iam-animasaun/KubernetesSubmission/tree/3.4/ping-pong)
 
 [3.5](https://github.com/iam-animasaun/KubernetesSubmission/tree/3.5/the-project)
+
+[3.6](https://github.com/iam-animasaun/KubernetesSubmission/tree/3.6/the-project)
