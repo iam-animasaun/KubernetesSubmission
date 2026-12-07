@@ -1,6 +1,6 @@
 name: Delete branch environment
 
-# Runs when a branch is deleted. (GitHub only runs this from the default branch's copy of the file.)
+# Runs when a branch is deleted. (GitHub only run this from the default branch's copy of the file.)
 on:
   delete:
 
