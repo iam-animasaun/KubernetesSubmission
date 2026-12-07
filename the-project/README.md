@@ -50,13 +50,20 @@ Automatic deployment (GitHub Actions)
 
 Every push to main runs .github/workflows/deploy.yaml: it builds the three images, tags them with the commit, pushes them to Docker Hub, points the GKE overlay at those tags and runs kubectl apply -k.
 
+Each branch is its own environment:
+
+1. main is deployed to the namespace project.
+2. Any other branch is deployed to a namespace named after it (feature-login -> feature-login). Branch names are lowercased and characters other than letters, digits and - become -. Names that would clash with project, default, kube-*, gke-* or gmp-* are rejected.
+3. Each environment has its own Postgres, volume, Ingress (its own load balancer and address) and CronJob, so each one costs money while it exists.
+4. When a branch is deleted, .github/workflows/cleanup.yaml deletes its namespace. It only deletes namespaces that the deploy workflow labelled branch-environment=true, and never the main one. GitHub runs this workflow only from the copy on the default branch, so merge it to main first.
+
 One-time setup:
 
-Google Cloud console > IAM & Admin > Service Accounts: create `github-deployer` with the role Kubernetes Engine Developer. Open it > Keys > Add key > JSON .
-Docker Hub > Account settings > Personal access tokens: create one with Read & Write.
-GitHub repository > Settings > Secrets and variables > Actions:
+- Google Cloud console > IAM & Admin > Service Accounts: create      `github-deployer` with the role Kubernetes Engine Developer. Open      it > Keys > Add key > JSON .
+- Docker Hub > Account settings > Personal access tokens: create one with Read & Write.
+- GitHub repository > Settings > Secrets and variables > Actions:
 Secrets: `GCP_SA_KEY` , `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DB_USER`, `DB_PASSWORD`
 Variables: `GKE_CLUSTER` (the cluster name) and `GKE_LOCATION` (its region or zone)
-Commit and push. Watch the run under the repository's Actions tab.
+- Commit and push. Watch the run under the repository's Actions tab.
 
 The todo-app Deployment uses strategy: Recreate because its cache volume is ReadWriteOnce: the old pod stops before the new one starts, so there is a short gap during each deployment.
