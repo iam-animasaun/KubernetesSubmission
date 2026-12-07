@@ -1,12 +1,17 @@
 name: Deploy to GKE
 
+# Every branch gets its own environment (a namespace named after the branch).
+# The default branch is deployed to the namespace "project".
 on:
   push:
-    branches: [main]
+    branches: ['**']
 
-# Never run two deployments at once.
+env:
+  MAIN_NAMESPACE: project
+
+# One deployment at a time per branch.
 concurrency:
-  group: deploy-gke
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -14,6 +19,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Work out the namespace for this branch
+        run: |
+          ns=$(bash .github/scripts/branch-namespace.sh \
+            "$GITHUB_REF_NAME" "${{ github.event.repository.default_branch }}" "$MAIN_NAMESPACE")
+          echo "NAMESPACE=$ns" >> "$GITHUB_ENV"
+          echo "Deploying branch $GITHUB_REF_NAME to namespace $ns"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
@@ -28,11 +40,11 @@ jobs:
           TAG: ${{ github.sha }}
         run: |
           docker build -t "$REPO_USER/todoapp:$TAG" .
-          docker build -t "$REPO_USER/todo-backend:$TAG" ./backend
-          docker build -t "$REPO_USER/todoo-cron:$TAG" ./job
-          docker push "$REPO_USER/todo-app:$TAG"
+          docker build -t "$REPO_USER/todo-backend:$TAG" ./todo-backend
+          docker build -t "$REPO_USER/todoo-cron:$TAG" ./todo-cron
+          docker push "$REPO_USER/todoapp:$TAG"
           docker push "$REPO_USER/todo-backend:$TAG"
-          docker push "$REPO_USER/todo-cron:$TAG"
+          docker push "$REPO_USER/todoo-cron:$TAG"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -50,7 +62,7 @@ jobs:
           cluster_name: ${{ vars.GKE_CLUSTER }}
           location: ${{ vars.GKE_LOCATION }}
 
-      - name: Point the overlay at the new images and add the database credentials
+      - name: Point the overlay at the new images and namespace, and add the database credentials
         working-directory: k8s/overlays/gke
         env:
           REPO_USER: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -58,16 +70,32 @@ jobs:
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
         run: |
-          kustomize edit set image "todo-app=$REPO_USER/todo-app:$TAG"
+          kustomize edit set namespace "$NAMESPACE"
+          kustomize edit set image "todo-app=$REPO_USER/todoapp:$TAG"
           kustomize edit set image "todo-backend=$REPO_USER/todo-backend:$TAG"
-          kustomize edit set image "todo-cron=$REPO_USER/todo-cron:$TAG"
+          kustomize edit set image "todo-cron=$REPO_USER/todoo-cron:$TAG"
           printf 'username=%s\npassword=%s\n' "$DB_USER" "$DB_PASSWORD" > db-credentials.env
 
       - name: Deploy
-        run: kubectl apply -k k8s/overlays/gke
+        run: |
+          kubectl apply -k k8s/overlays/gke
+          # Marks the namespace as created by a branch deployment, so the cleanup workflow may delete it.
+          kubectl label namespace "$NAMESPACE" branch-environment=true --overwrite
 
       - name: Wait for the rollout
         run: |
-          kubectl rollout status deployment/todo-app -n project --timeout=300s
-          kubectl rollout status deployment/todo-backend -n project --timeout=300s
-          kubectl rollout status statefulset/todo-db -n project --timeout=300s
+          kubectl rollout status deployment/todo-app -n "$NAMESPACE" --timeout=300s
+          kubectl rollout status deployment/todo-backend -n "$NAMESPACE" --timeout=300s
+          kubectl rollout status statefulset/todo-db -n "$NAMESPACE" --timeout=300s
+
+      - name: Show where it is running
+        run: |
+          {
+            echo "### Environment: \`$NAMESPACE\` (branch \`$GITHUB_REF_NAME\`)"
+            echo
+            echo "The Ingress address can take a few minutes to appear:"
+            echo
+            echo '```'
+            kubectl get ingress -n "$NAMESPACE"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,49 @@
+name: Delete branch environment
+
+# Runs when a branch is deleted. (GitHub only runs this from the default branch's copy of the file.)
+on:
+  delete:
+
+env:
+  MAIN_NAMESPACE: project
+
+jobs:
+  cleanup:
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Connect to the cluster
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+
+      - name: Delete the environment of the deleted branch
+        env:
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          default_branch="${{ github.event.repository.default_branch }}"
+          if [ "$BRANCH" = "$default_branch" ]; then
+            echo "The default branch's environment is never deleted automatically."
+            exit 0
+          fi
+          ns=$(bash .github/scripts/branch-namespace.sh "$BRANCH" "$default_branch" "$MAIN_NAMESPACE")
+          label=$(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.branch-environment}' --ignore-not-found)
+          if [ "$label" != "true" ]; then
+            echo "Namespace $ns does not exist or was not created by a branch deployment. Nothing deleted."
+            exit 0
+          fi
+          kubectl delete namespace "$ns" --wait=false
+          echo "Deleting namespace $ns"
